@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Patients">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f3f4f6">
+<title>Patient List</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<style>
+:root{--bg:#f3f4f6;--card:#fff;--tx:#111827;--mut:#6b7280;--line:#e5e7eb;--acc:#2563eb;--accbg:#dbeafe;--red:#dc2626;--redbg:#fee2e2;--ok:#16a34a;--inp:#f9fafb}
+@media (prefers-color-scheme:dark){:root{--bg:#0b0f14;--card:#151b23;--tx:#e5e7eb;--mut:#8b96a5;--line:#263140;--acc:#60a5fa;--accbg:#1e3a5f;--red:#f87171;--redbg:#3b1518;--ok:#4ade80;--inp:#0f141b}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","PingFang TC",sans-serif;padding-bottom:calc(88px + env(safe-area-inset-bottom))}
+button,input,textarea{font:inherit;color:inherit}
+input,textarea{width:100%;background:var(--inp);border:1px solid var(--line);border-radius:8px;padding:9px 10px;font-size:16px;outline:none}
+input:focus,textarea:focus{border-color:var(--acc)}
+textarea{resize:none;overflow:hidden;display:block}
+button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 12px;cursor:pointer;min-height:40px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}
+button.x{color:var(--mut);padding:8px 10px}
+.wrap{max-width:680px;margin:0 auto;padding:0 12px}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(10px + env(safe-area-inset-top)) 0 8px;border-bottom:1px solid var(--line)}
+header.top .wrap{display:flex;align-items:center;gap:8px}
+header.top h1{font-size:18px;margin:0;flex:1}
+header.top h1 small{color:var(--mut);font-weight:400;margin-left:6px}
+#menu{position:absolute;right:12px;top:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;display:none;flex-direction:column;gap:4px;min-width:230px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+#menu.show{display:flex}
+#menu button{text-align:left;border:0;background:none}
+#menu .st{color:var(--mut);font-size:13px;padding:4px 12px}
+#bar{margin-top:10px}
+.info{background:var(--accbg);border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:8px}
+.info button{margin-top:6px}
+#strip{display:none;background:var(--redbg);color:var(--red);border-radius:10px;padding:10px 12px;font-weight:600;margin:10px 0 0;cursor:pointer}
+#strip.show{display:block}
+#list{margin-top:10px;display:flex;flex-direction:column;gap:10px}
+.empty{color:var(--mut);text-align:center;padding:48px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.card.hasdue{border-color:var(--red);box-shadow:0 0 0 1px var(--red)}
+.head{display:flex;align-items:center;gap:10px;padding:12px;cursor:pointer}
+.mrn{font:600 16px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;min-width:5.5em}
+.cc{flex:1;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.badges{display:flex;gap:6px;flex-shrink:0}
+.b{font-size:12px;border-radius:999px;padding:2px 8px;background:var(--line);color:var(--mut)}
+.b.due{background:var(--red);color:#fff;font-weight:600}
+.body{padding:2px 12px 14px;border-top:1px solid var(--line)}
+.sec{margin-top:14px}
+.sec>h3{margin:0 0 6px;font-size:13px;color:var(--mut);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.sec>h3 span{text-transform:none;letter-spacing:0;font-weight:400;margin-left:4px}
+.row{display:flex;gap:8px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}
+.row:last-of-type{border-bottom:0}
+.row input[type=checkbox]{width:24px;height:24px;margin:2px 0 0;flex-shrink:0;accent-color:var(--acc)}
+.grow{flex:1;min-width:0}
+.t{font-weight:600;word-break:break-word}
+.sub{color:var(--mut);font-weight:400;font-size:13px;margin-left:6px}
+.cd{font:13px ui-monospace,Menlo,Consolas,monospace;color:var(--mut);margin:2px 0 4px}
+.lab.due .cd{color:var(--red);font-weight:700}
+.lab.due .t{color:var(--red)}
+.lab.done .t,.todo.done input[type=text]{text-decoration:line-through;color:var(--mut)}
+.lab.done .cd{color:var(--ok)}
+.note{padding:6px 8px;font-size:15px}
+.add{display:flex;gap:6px;margin-top:8px;align-items:center}
+.add .min{width:76px;flex-shrink:0}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.chips button{min-height:32px;padding:3px 10px;font-size:14px;border-radius:999px}
+.todo input[type=text]{border:0;background:none;padding:4px 2px}
+.del{margin-top:18px;width:100%;color:var(--red);border-color:var(--red);background:none}
+.tabs{display:flex;gap:6px;margin-top:8px}
+.tabs button{flex:1;min-height:36px;font-weight:600;color:var(--mut)}
+.tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.sum{color:var(--mut);font-size:14px;padding:2px 2px 0}
+.sum b{color:var(--tx)}
+.sum b.red{color:var(--red)}
+.ov{padding:0 12px 10px;border-top:1px solid var(--line)}
+.ov .row{padding:7px 0;align-items:center}
+.ov .row input[type=checkbox]{margin:0}
+.ov .cd{margin:0}
+.ov .t{font-weight:500}
+.ov .lab .t{font-weight:600}
+.ov .todo.done .t{text-decoration:line-through;color:var(--mut)}
+.none{color:var(--mut);font-size:14px;padding:10px 0 4px}
+.ov .add{margin-top:4px}
+.ov .add input{padding:6px 10px;font-size:15px}
+.fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));min-height:50px;padding:0 28px;border-radius:999px;font-weight:600;box-shadow:0 6px 18px rgba(37,99,235,.4);z-index:6}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <h1>Patients<small id="cnt"></small></h1>
+    <button id="menuBtn" aria-label="Menu">Menu</button>
+  </div>
+  <div class="wrap tabs" id="tabs">
+    <button data-act="view" data-v="overview">Overview</button>
+    <button data-act="view" data-v="patients">Patients</button>
+  </div>
+  <div id="menu"></div>
+</header>
+<div class="wrap">
+  <div id="bar"></div>
+  <div id="strip"></div>
+  <div id="list"></div>
+</div>
+<button class="pri fab" id="addP">+ Patient</button>
+<input type="file" id="file" accept="application/json,.json" hidden>
+
+<script>
+// Storage: one localStorage key, saved on every change (no network involved)
+const KEY = 'pt:v1';
+const $ = (s, r = document) => r.querySelector(s);
+const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY));
+    if (d && Array.isArray(d.patients)) return d;
+  } catch (e) {}
+  return { patients: [], lastExport: 0 };
+}
+let S = load();
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+const open = new Set();          // expanded card ids (UI only)
+const dueState = new Map();      // lab id -> was due at last tick
+let dirty = false;               // a re-render was skipped because the user was typing
+
+// ---------- helpers ----------
+const hhmm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+const short = m => m ? '…' + String(m).slice(-4) : 'Pt';   // only last 4 digits leave the app (notifications, calendar)
+function dueCount(p) { const n = Date.now(); return p.labs.filter(l => !l.done && l.due && l.due <= n).length; }
+function fmtCd(l, now) {
+  const d = l.due - now, a = Math.abs(d), s = Math.floor(a / 1000);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
+  const t = (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(ss).padStart(2, '0');
+  return d > 0 ? `due ${hhmm(l.due)} · in ${t}` : `DUE since ${hhmm(l.due)} · +${t}`;
+}
+const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.type !== 'checkbox';
+
+// ---------- render ----------
+let view = localStorage.getItem('pt:view') === 'patients' ? 'patients' : 'overview';   // home screen = overview
+function setView(v) { view = v; localStorage.setItem('pt:view', v); render(); scrollTo(0, 0); }
+
+// Overview: every patient with what is still pending (labs to review + to-dos)
+function overview() {
+  const labs = S.patients.reduce((n, p) => n + p.labs.filter(l => !l.done && l.due && l.due <= Date.now()).length, 0);
+  const todos = S.patients.reduce((n, p) => n + p.todos.filter(t => !t.done).length, 0);
+  const sum = `<div class="sum">${labs ? `<b class="red">${labs} lab${labs > 1 ? 's' : ''} due</b> · ` : ''}<b>${todos}</b> to-do open · ${S.patients.length} pts</div>`;
+  const ps = [...S.patients].sort((a, b) => (dueCount(b) > 0) - (dueCount(a) > 0));
+  return sum + ps.map(ovCard).join('');
+}
+function ovCard(p) {
+  const now = Date.now(), d = dueCount(p);
+  const labs = p.labs.filter(l => !l.done).sort((a, b) => (a.due || Infinity) - (b.due || Infinity));
+  const todos = [...p.todos.filter(t => !t.done), ...p.todos.filter(t => t.done)];
+  return `<article class="card ${d ? 'hasdue' : ''}" data-pid="${p.id}">
+    <div class="head" data-act="openp">
+      <div class="mrn">${esc(p.mrn) || '(no MRN)'}</div>
+      <div class="cc">${esc(p.cc)}</div>
+    </div>
+    <div class="ov">
+      ${labs.map(l => `<div class="row lab ${l.due && l.due <= now ? 'due' : ''}" data-id="${l.id}">
+        <input type="checkbox" data-act="labdone" aria-label="reviewed">
+        <div class="grow"><div class="t">Lab: ${esc(l.name)}</div><div class="cd" ${l.due ? `data-cd="${l.id}"` : ''}>${l.due ? fmtCd(l, now) : 'no timer'}</div></div></div>`).join('')}
+      ${todos.map(t => `<div class="row todo ${t.done ? 'done' : ''}" data-id="${t.id}">
+        <input type="checkbox" data-act="tododone" ${t.done ? 'checked' : ''}><div class="grow t">${esc(t.text)}</div></div>`).join('')}
+      ${!labs.length && !todos.length ? '<div class="none">Nothing pending</div>' : ''}
+      <div class="add"><input data-add="todo" placeholder="Add to-do" enterkeyhint="done"><button class="pri" data-act="todoadd">Add</button></div>
+    </div></article>`;
+}
+
+function render(focus) {
+  const ps = [...S.patients].sort((a, b) => (dueCount(b) > 0) - (dueCount(a) > 0));
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === view));
+  $('#list').innerHTML = !ps.length ? '<div class="empty">No patients yet.<br>Tap + Patient.</div>' : view === 'overview' ? overview() : ps.map(card).join('');
+  $('#cnt').textContent = S.patients.length ? S.patients.length + ' pts' : '';
+  document.querySelectorAll('#list textarea').forEach(autosize);
+  updateStrip(); renderBar(); dirty = false;
+  if (focus) { const el = $(focus); if (el) el.focus(); }
+}
+function card(p) {
+  const d = dueCount(p), t = p.todos.filter(x => !x.done).length;
+  return `<article class="card ${d ? 'hasdue' : ''}" data-pid="${p.id}">
+    <div class="head" data-act="toggle">
+      <div class="mrn">${esc(p.mrn) || '(no MRN)'}</div>
+      <div class="cc">${esc(p.cc)}</div>
+      <div class="badges">${d ? `<span class="b due">${d} due</span>` : ''}${t ? `<span class="b">${t} todo</span>` : ''}</div>
+    </div>${open.has(p.id) ? body(p) : ''}</article>`;
+}
+function body(p) {
+  return `<div class="body">
+  <div class="sec"><h3>MRN <span>病歷號 (no name)</span></h3><input data-f="mrn" value="${esc(p.mrn)}" autocomplete="off" autocapitalize="characters"></div>
+  <div class="sec"><h3>Chief complaint <span>主訴</span></h3><textarea data-f="cc" rows="1">${esc(p.cc)}</textarea></div>
+  <div class="sec"><h3>PE findings <span>理學檢查</span></h3><textarea data-f="pe" rows="2">${esc(p.pe)}</textarea></div>
+
+  <div class="sec"><h3>Labs <span>抽了啥 / 幾分鐘後看</span></h3>
+    ${p.labs.map(l => `<div class="row lab ${l.done ? 'done' : ''} ${!l.done && l.due && l.due <= Date.now() ? 'due' : ''}" data-id="${l.id}">
+      <input type="checkbox" data-act="labdone" ${l.done ? 'checked' : ''} aria-label="reviewed">
+      <div class="grow"><div class="t">${esc(l.name)}<span class="sub">drawn ${hhmm(l.at)}</span></div>
+        <div class="cd" ${l.due && !l.done ? `data-cd="${l.id}"` : ''}>${l.done ? 'reviewed' : l.due ? fmtCd(l, Date.now()) : 'no timer'}</div>
+        <input class="note" data-f="labnote" placeholder="result / data" value="${esc(l.note)}"></div>
+      ${l.due && !l.done ? '<button data-act="ics" title="Add alarm to Calendar">Alarm</button>' : ''}
+      <button class="x" data-act="labdel" aria-label="delete">x</button></div>`).join('')}
+    <div class="add"><input data-add="labname" placeholder="Lab (e.g. CBC, Trop)" enterkeyhint="done"><input class="min" data-add="labmin" type="number" inputmode="numeric" placeholder="min"><button class="pri" data-act="labadd">Add</button></div>
+    <div class="chips">${[15, 30, 60, 120].map(m => `<button data-act="chip" data-min="${m}">${m} min</button>`).join('')}</div>
+  </div>
+
+  <div class="sec"><h3>Imaging <span>影像 / 做了啥</span></h3>
+    ${p.imgs.map(i => `<div class="row" data-id="${i.id}"><div class="grow"><div class="t">${esc(i.name)}<span class="sub">${hhmm(i.at)}</span></div>
+      <input class="note" data-f="imgnote" placeholder="result" value="${esc(i.note)}"></div>
+      <button class="x" data-act="imgdel" aria-label="delete">x</button></div>`).join('')}
+    <div class="add"><input data-add="imgname" placeholder="Imaging (e.g. CXR, CT abd)" enterkeyhint="done"><button class="pri" data-act="imgadd">Add</button></div>
+  </div>
+
+  <div class="sec"><h3>To-do <span>代辦事項</span></h3>
+    ${p.todos.map(t => `<div class="row todo ${t.done ? 'done' : ''}" data-id="${t.id}">
+      <input type="checkbox" data-act="tododone" ${t.done ? 'checked' : ''}>
+      <div class="grow"><input type="text" data-f="todotext" value="${esc(t.text)}"></div>
+      <button class="x" data-act="tododel" aria-label="delete">x</button></div>`).join('')}
+    <div class="add"><input data-add="todo" placeholder="Add to-do" enterkeyhint="done"><button class="pri" data-act="todoadd">Add</button></div>
+  </div>
+  <button class="del" data-act="delp">Delete this patient</button></div>`;
+}
+function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
+
+function updateStrip() {
+  const due = [];
+  S.patients.forEach(p => p.labs.forEach(l => { if (!l.done && l.due && l.due <= Date.now()) due.push(`${p.mrn || '(no MRN)'} ${l.name}`); }));
+  const s = $('#strip');
+  s.classList.toggle('show', due.length > 0 && view === 'patients');   // overview already lists due labs
+  s.textContent = due.length ? `Review now: ${due.join(' | ')}` : '';
+}
+
+// ---------- notification bar ----------
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const standalone = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function renderBar() {
+  const b = $('#bar');
+  if (isIOS && !standalone) b.innerHTML = '<div class="info">To get app-style alerts on iPhone: Safari, Share, Add to Home Screen, then open it from the Home Screen icon.</div>';
+  else if ('Notification' in window && Notification.permission === 'default') b.innerHTML = '<div class="info">Lab-due alerts need notification permission.<br><button class="pri" data-act="notif">Enable alerts</button></div>';
+  else b.innerHTML = '';
+}
+
+// ---------- alerts ----------
+let actx;
+function beep() {
+  try {
+    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    [0, 0.25, 0.5].forEach(o => {
+      const os = actx.createOscillator(), g = actx.createGain();
+      os.frequency.value = 880; os.connect(g); g.connect(actx.destination);
+      const t = actx.currentTime + o;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.4, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+      os.start(t); os.stop(t + 0.2);
+    });
+  } catch (e) {}
+}
+async function notify(title, body, tag) {
+  beep(); navigator.vibrate?.([200, 100, 200]);
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) return reg.showNotification(title, { body, tag, icon: 'icons/icon-192.png' });
+    new Notification(title, { body, tag });
+  } catch (e) {}
+}
+function fireLab(p, l) { notify('Lab review due', `${short(p.mrn)}: ${l.name}`, l.id); }
+
+// unlock audio on first touch (browsers require a gesture)
+addEventListener('pointerdown', () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} }, { once: true });
+
+// ---------- timer loop ----------
+function tick() {
+  const now = Date.now(); let changed = false;
+  for (const p of S.patients) for (const l of p.labs) {
+    if (l.done || !l.due) continue;
+    const isDue = now >= l.due;
+    if (isDue && !l.notified) { l.notified = true; save(); fireLab(p, l); }
+    const el = document.querySelector(`[data-cd="${l.id}"]`);
+    if (el) {
+      el.textContent = fmtCd(l, now); el.closest('.lab').classList.toggle('due', isDue);
+      el.closest('.card').classList.toggle('hasdue', dueCount(p) > 0);   // visible even while a field is focused
+    }
+    if (dueState.get(l.id) !== isDue) { dueState.set(l.id, isDue); changed = true; }
+  }
+  if (changed) { if (typing()) { dirty = true; updateStrip(); } else render(); }
+}
+setInterval(tick, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+document.addEventListener('focusout', () => setTimeout(() => { if (dirty && !typing()) render(); }, 150));
+
+// ---------- actions ----------
+const getP = el => S.patients.find(p => p.id === el.closest('[data-pid]')?.dataset.pid);
+const rowId = el => el.closest('[data-id]')?.dataset.id;
+
+function addLab(c, p) {
+  const name = $('[data-add=labname]', c).value.trim(); if (!name) return;
+  const min = parseFloat($('[data-add=labmin]', c).value);
+  const at = Date.now();
+  p.labs.push({ id: uid(), name, at, due: min > 0 ? at + min * 60000 : null, done: false, note: '', notified: false });
+  save(); render(`[data-pid="${p.id}"] [data-add=labname]`);
+}
+function addImg(c, p) {
+  const name = $('[data-add=imgname]', c).value.trim(); if (!name) return;
+  p.imgs.push({ id: uid(), name, at: Date.now(), note: '' });
+  save(); render(`[data-pid="${p.id}"] [data-add=imgname]`);
+}
+function addTodo(c, p) {
+  const text = $('[data-add=todo]', c).value.trim(); if (!text) return;
+  p.todos.push({ id: uid(), text, done: false });
+  save(); render(`[data-pid="${p.id}"] [data-add=todo]`);
+}
+
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const a = el.dataset.act, c = el.closest('[data-pid]'), p = c && getP(c);
+  switch (a) {
+    case 'toggle': open.has(p.id) ? open.delete(p.id) : open.add(p.id); render(); break;
+    case 'view': setView(el.dataset.v); break;
+    case 'openp': open.add(p.id); view = 'patients'; localStorage.setItem('pt:view', view); render(); $(`[data-pid="${p.id}"]`)?.scrollIntoView({ block: 'start' }); break;
+    case 'labadd': addLab(c, p); break;
+    case 'imgadd': addImg(c, p); break;
+    case 'todoadd': addTodo(c, p); break;
+    case 'chip': $('[data-add=labmin]', c).value = el.dataset.min; $('[data-add=labname]', c).focus(); break;
+    case 'labdone': { const l = p.labs.find(x => x.id === rowId(el)); l.done = el.checked; save(); render(); break; }
+    case 'tododone': { const t = p.todos.find(x => x.id === rowId(el)); t.done = el.checked; save(); render(); break; }
+    case 'labdel': p.labs = p.labs.filter(x => x.id !== rowId(el)); save(); render(); break;
+    case 'imgdel': p.imgs = p.imgs.filter(x => x.id !== rowId(el)); save(); render(); break;
+    case 'tododel': p.todos = p.todos.filter(x => x.id !== rowId(el)); save(); render(); break;
+    case 'delp':
+      if (confirm('Delete this patient? This cannot be undone.')) { S.patients = S.patients.filter(x => x.id !== p.id); open.delete(p.id); save(); render(); }
+      break;
+    case 'ics': ics(p, p.labs.find(x => x.id === rowId(el))); break;
+    case 'notif': await Notification.requestPermission(); renderBar(); break;
+    case 'gotodue': { const q = S.patients.find(x => dueCount(x) > 0); if (q) { open.add(q.id); render(); $(`[data-pid="${q.id}"]`)?.scrollIntoView({ block: 'start' }); } break; }
+  }
+});
+$('#strip').dataset.act = 'gotodue';
+
+document.addEventListener('input', e => {
+  const t = e.target, f = t.dataset.f; if (!f) return;
+  const c = t.closest('[data-pid]'), p = getP(t), id = rowId(t);
+  if (f === 'mrn' || f === 'cc' || f === 'pe') p[f] = t.value;
+  else if (f === 'labnote') p.labs.find(x => x.id === id).note = t.value;
+  else if (f === 'imgnote') p.imgs.find(x => x.id === id).note = t.value;
+  else if (f === 'todotext') p.todos.find(x => x.id === id).text = t.value;
+  if (t.tagName === 'TEXTAREA') autosize(t);
+  save();
+});
+document.addEventListener('keydown', e => {
+  const k = e.target.dataset?.add; if (e.key !== 'Enter' || !k) return;
+  const c = e.target.closest('[data-pid]'), p = getP(c);
+  if (k === 'labname' || k === 'labmin') addLab(c, p); else if (k === 'imgname') addImg(c, p); else if (k === 'todo') addTodo(c, p);
+});
+
+$('#addP').onclick = () => {
+  const p = { id: uid(), mrn: '', cc: '', pe: '', labs: [], imgs: [], todos: [], created: Date.now() };
+  S.patients.push(p); open.add(p.id); save();
+  view = 'patients'; localStorage.setItem('pt:view', view);
+  render(`[data-pid="${p.id}"] [data-f=mrn]`);
+  $(`[data-pid="${p.id}"]`)?.scrollIntoView({ block: 'start' });
+};
+
+// ---------- Calendar alarm (reliable background alert on iPhone) ----------
+function ics(p, l) {
+  const z = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const txt = `Lab review: ${l.name} (${short(p.mrn)})`;
+  const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//patient-tracker//EN', 'BEGIN:VEVENT', `UID:${l.id}@pt`, `DTSTAMP:${z(Date.now())}`,
+    `DTSTART:${z(l.due)}`, `DTEND:${z(l.due + 5 * 60000)}`, `SUMMARY:${txt}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt}`, 'TRIGGER:PT0S', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  download(new Blob([body], { type: 'text/calendar' }), 'lab-review.ics');
+}
+async function download(blob, name) {
+  const file = new File([blob], name, { type: blob.type });
+  if (navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+}
+
+// ---------- menu: export / import / test / delete all ----------
+function menuHTML() {
+  const perm = 'Notification' in window ? Notification.permission : 'unsupported';
+  const ex = S.lastExport ? new Date(S.lastExport).toLocaleString([], { hour12: false }) : 'never';
+  return `<button data-m="export">Export backup (JSON)</button><button data-m="import">Import backup</button>
+    <button data-m="test">Test alert (sound + notification)</button><button data-m="notif">Enable notifications</button>
+    <button data-m="clear">Delete all patients</button><div class="st">Notifications: ${perm}<br>Last backup: ${ex}</div>`;
+}
+$('#menuBtn').onclick = e => { e.stopPropagation(); const m = $('#menu'); m.innerHTML = menuHTML(); m.classList.toggle('show'); };
+document.addEventListener('click', e => { if (!e.target.closest('#menu') && e.target.id !== 'menuBtn') $('#menu').classList.remove('show'); });
+$('#menu').onclick = async e => {
+  const m = e.target.dataset.m; if (!m) return;
+  $('#menu').classList.remove('show');
+  if (m === 'export') {
+    const d = new Date(), n = `patients-${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}-${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}.json`;
+    S.lastExport = Date.now(); save();
+    download(new Blob([JSON.stringify(S, null, 1)], { type: 'application/json' }), n);
+  } else if (m === 'import') $('#file').click();
+  else if (m === 'test') notify('Test alert', 'Notifications and sound work.', 'test');
+  else if (m === 'notif') { if ('Notification' in window) { await Notification.requestPermission(); renderBar(); } else alert('Notifications are not available here. On iPhone, add to Home Screen first.'); }
+  else if (m === 'clear' && confirm('Delete ALL patients? This cannot be undone.')) { S.patients = []; open.clear(); save(); render(); }
+};
+$('#file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (!Array.isArray(d.patients)) throw 0;
+    if (confirm(`Replace current data with ${d.patients.length} patients from the file?`)) { S = d; save(); render(); }
+  } catch (err) { alert('Not a valid backup file.'); }
+};
+
+// ---------- boot ----------
+if ('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js');
+navigator.storage?.persist?.();
+render();
+tick();
+</script>
+</body>
+</html>
