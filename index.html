@@ -32,6 +32,7 @@ header.top h1 small{color:var(--mut);font-weight:400;margin-left:6px}
 #menu{position:absolute;right:12px;top:100%;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;display:none;flex-direction:column;gap:4px;min-width:230px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
 #menu.show{display:flex}
 #menu button{text-align:left;border:0;background:none}
+#menu .danger{color:var(--red);font-weight:600}
 #menu .st{color:var(--mut);font-size:13px;padding:4px 12px}
 #bar{margin-top:10px}
 .info{background:var(--accbg);border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:8px}
@@ -467,7 +468,7 @@ function menuHTML() {
   const ex = S.lastExport ? new Date(S.lastExport).toLocaleString([], { hour12: false }) : 'never';
   return `<button data-m="export">Export backup (JSON)</button><button data-m="import">Import backup</button>
     <button data-m="test">Test alert (sound + notification)</button><button data-m="notif">Enable notifications</button>
-    <button data-m="clear">Delete all patients</button><div class="st">Notifications: ${perm}<br>Last backup: ${ex}</div>`;
+    <button data-m="clear" class="danger">Clear all patient data</button><div class="st">Notifications: ${perm}<br>Last backup: ${ex}</div>`;
 }
 $('#menuBtn').onclick = e => { e.stopPropagation(); const m = $('#menu'); m.innerHTML = menuHTML(); m.classList.toggle('show'); };
 document.addEventListener('click', e => { if (!e.target.closest('#menu') && e.target.id !== 'menuBtn') $('#menu').classList.remove('show'); });
@@ -481,8 +482,20 @@ $('#menu').onclick = async e => {
   } else if (m === 'import') $('#file').click();
   else if (m === 'test') notify('Test alert', 'Notifications and sound work.', 'test');
   else if (m === 'notif') { if ('Notification' in window) { await Notification.requestPermission(); renderBar(); } else alert('Notifications are not available here. On iPhone, add to Home Screen first.'); }
-  else if (m === 'clear' && confirm('Delete ALL patients? This cannot be undone.')) { S.patients = []; open.clear(); save(); render(); }
+  else if (m === 'clear') clearAll();
 };
+// Wipes everything this app stored in this browser (or Home Screen app): records, undo copy, shown notifications.
+// It cannot reach other devices or browsers, exported files or Calendar events.
+async function clearAll() {
+  if (!confirm(`Clear ALL patient data stored here (${S.patients.length} patients)? This cannot be undone.\n\nNOT cleared, do these yourself:\n- other phones, computers and browsers (press this button there too)\n- Safari and the Home Screen app are separate\n- exported backup files\n- alarms added to Calendar`)) return;
+  Object.keys(localStorage).filter(k => k.startsWith('pt:')).forEach(k => localStorage.removeItem(k));
+  S = load(); open.clear(); dueState.clear(); clearTimeout(goneTimer); hideToast(); $('#toast span').textContent = '';
+  view = 'overview'; render();
+  try { const reg = await navigator.serviceWorker?.getRegistration(); (await reg?.getNotifications())?.forEach(n => n.close()); } catch (e) {}
+}
+// Another tab changed or cleared the data: reload it, so this tab cannot write old records back
+addEventListener('storage', e => { if (e.key === KEY || e.key === null) { S = load(); if (!S.patients.length) { open.clear(); hideToast(); } render(); } });
+
 $('#file').onchange = async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   try {
