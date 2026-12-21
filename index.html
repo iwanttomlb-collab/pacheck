@@ -87,6 +87,24 @@ header.top h1 small{color:var(--mut);font-weight:400;margin-left:6px}
 .ov .add{margin-top:4px}
 .ov .add input{padding:6px 10px;font-size:15px}
 .fab{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));min-height:50px;padding:0 28px;border-radius:999px;font-weight:600;box-shadow:0 6px 18px rgba(37,99,235,.4);z-index:6}
+.dept{font-size:12px;font-weight:600;border-radius:6px;padding:2px 6px;flex-shrink:0}
+.dept.surg{background:var(--accbg);color:var(--acc)}
+.dept.med{background:var(--line);color:var(--mut)}
+.dc{display:flex;flex-wrap:wrap;gap:6px;padding:8px 0 4px}
+.dc label{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:0 10px 0 8px;min-height:36px;font-size:14px;cursor:pointer;white-space:nowrap}
+.dc label.on{color:var(--mut);text-decoration:line-through}
+.dc input[type=checkbox],.leave input[type=checkbox]{width:20px;height:20px;margin:0;flex-shrink:0;accent-color:var(--acc)}
+.leave{display:flex;align-items:center;gap:10px;margin:6px 0 4px;padding:10px 12px;border:1px solid var(--ok);border-radius:10px;font-weight:600;cursor:pointer}
+.leave small{color:var(--mut);font-weight:400}
+#pick{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center}
+#pick.show{display:flex}
+#pick>div{background:var(--card);width:100%;max-width:680px;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#pick p{grid-column:1/-1;margin:0;font-weight:600}
+#pick button{min-height:56px;font-weight:600}
+#pick .cancel{grid-column:1/-1;min-height:44px;font-weight:400;color:var(--mut)}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:7;max-width:656px;margin:0 auto;background:var(--tx);color:var(--bg);border-radius:10px;padding:8px 8px 8px 14px;display:none;align-items:center;justify-content:space-between;gap:10px}
+#toast.show{display:flex}
+#toast button{background:none;border-color:currentColor;font-weight:600}
 </style>
 </head>
 <body>
@@ -107,6 +125,15 @@ header.top h1 small{color:var(--mut);font-weight:400;margin-left:6px}
   <div id="list"></div>
 </div>
 <button class="pri fab" id="addP">+ Patient</button>
+<div id="pick" role="dialog" aria-label="New patient">
+  <div>
+    <p>新增病人</p>
+    <button data-act="new" data-dept="surg">外科</button>
+    <button data-act="new" data-dept="med">內科</button>
+    <button class="cancel" data-act="pickclose">取消</button>
+  </div>
+</div>
+<div id="toast"><span></span><button data-act="undo">復原</button></div>
 <input type="file" id="file" accept="application/json,.json" hidden>
 
 <script>
@@ -116,10 +143,16 @@ const $ = (s, r = document) => r.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+const DEPT = { surg: '外科', med: '內科' };
+const SURG_TODOS = ['傷口照相存證', '無縫合換藥', 'ice packing'];          // added to every new 外科 patient
+const DC = { rx: '出院藥物', opd: '門診預約單', cert: '診斷書' };           // 離部 checklist, built in for every patient
+
+// Fill fields missing from data saved by older versions
+function normalize(d) { d.patients.forEach(p => { p.dc = p.dc || {}; }); return d; }
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
-    if (d && Array.isArray(d.patients)) return d;
+    if (d && Array.isArray(d.patients)) return normalize(d);
   } catch (e) {}
   return { patients: [], lastExport: 0 };
 }
@@ -132,7 +165,9 @@ let dirty = false;               // a re-render was skipped because the user was
 // ---------- helpers ----------
 const hhmm = t => new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 const short = m => m ? '…' + String(m).slice(-4) : 'Pt';   // only last 4 digits leave the app (notifications, calendar)
-function dueCount(p) { const n = Date.now(); return p.labs.filter(l => !l.done && l.due && l.due <= n).length; }
+const timed = p => [...p.labs, ...p.imgs];   // labs and images share the same timer fields
+const isDueNow = x => !x.done && x.due && x.due <= Date.now();
+const dueCount = p => timed(p).filter(isDueNow).length;
 function fmtCd(l, now) {
   const d = l.due - now, a = Math.abs(d), s = Math.floor(a / 1000);
   const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
@@ -145,31 +180,47 @@ const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) 
 let view = localStorage.getItem('pt:view') === 'patients' ? 'patients' : 'overview';   // home screen = overview
 function setView(v) { view = v; localStorage.setItem('pt:view', v); render(); scrollTo(0, 0); }
 
-// Overview: every patient with what is still pending (labs to review + to-dos)
+// Overview: every patient with pending labs, imaging done, to-dos and the 離部 checklist
 function overview() {
-  const labs = S.patients.reduce((n, p) => n + p.labs.filter(l => !l.done && l.due && l.due <= Date.now()).length, 0);
+  const due = S.patients.reduce((n, p) => n + dueCount(p), 0);
   const todos = S.patients.reduce((n, p) => n + p.todos.filter(t => !t.done).length, 0);
-  const sum = `<div class="sum">${labs ? `<b class="red">${labs} lab${labs > 1 ? 's' : ''} due</b> · ` : ''}<b>${todos}</b> to-do open · ${S.patients.length} pts</div>`;
+  const sum = `<div class="sum">${due ? `<b class="red">${due} due</b> · ` : ''}<b>${todos}</b> to-do open · ${S.patients.length} pts</div>`;
   const ps = [...S.patients].sort((a, b) => (dueCount(b) > 0) - (dueCount(a) > 0));
   return sum + ps.map(ovCard).join('');
 }
+const deptTag = p => p.dept ? `<span class="dept ${p.dept}">${DEPT[p.dept]}</span>` : '';
+const dcDone = p => Object.keys(DC).every(k => p.dc[k]);
+// 離部 checklist; the final 離部 box appears only when all three are ticked
+function dcHTML(p) {
+  return `<div class="dc">${Object.entries(DC).map(([k, v]) => `<label class="${p.dc[k] ? 'on' : ''}"><input type="checkbox" data-act="dc" data-k="${k}" ${p.dc[k] ? 'checked' : ''}>${v}</label>`).join('')}</div>
+    ${dcDone(p) ? '<label class="leave"><input type="checkbox" data-act="leave">離部 <small>勾選後刪除病人</small></label>' : ''}`;
+}
+function ovTimed(kind, x) {
+  return `<div class="row lab ${x.done ? 'done' : ''} ${isDueNow(x) ? 'due' : ''}" data-id="${x.id}">
+    <input type="checkbox" data-act="reviewed" ${x.done ? 'checked' : ''} aria-label="reviewed">
+    <div class="grow"><div class="t">${kind}: ${esc(x.name)}<span class="sub">${hhmm(x.at)}</span></div>
+      ${cdHTML(x)}${x.note ? `<div class="sub" style="margin:0">${esc(x.note)}</div>` : ''}</div></div>`;
+}
+const cdHTML = x => `<div class="cd" ${x.due && !x.done ? `data-cd="${x.id}"` : ''}>${x.done ? 'reviewed' : x.due ? fmtCd(x, Date.now()) : 'no timer'}</div>`;
 function ovCard(p) {
-  const now = Date.now(), d = dueCount(p);
-  const labs = p.labs.filter(l => !l.done).sort((a, b) => (a.due || Infinity) - (b.due || Infinity));
+  const d = dueCount(p), byDue = (a, b) => (a.due || Infinity) - (b.due || Infinity);
+  const labs = p.labs.filter(l => !l.done).sort(byDue);
+  const imgs = [...p.imgs.filter(i => !i.done).sort(byDue), ...p.imgs.filter(i => i.done)];   // reviewed images stay visible
   const todos = [...p.todos.filter(t => !t.done), ...p.todos.filter(t => t.done)];
   return `<article class="card ${d ? 'hasdue' : ''}" data-pid="${p.id}">
     <div class="head" data-act="openp">
       <div class="mrn">${esc(p.mrn) || '(no MRN)'}</div>
+      ${deptTag(p)}
       <div class="cc">${esc(p.cc)}</div>
     </div>
     <div class="ov">
-      ${labs.map(l => `<div class="row lab ${l.due && l.due <= now ? 'due' : ''}" data-id="${l.id}">
-        <input type="checkbox" data-act="labdone" aria-label="reviewed">
-        <div class="grow"><div class="t">Lab: ${esc(l.name)}</div><div class="cd" ${l.due ? `data-cd="${l.id}"` : ''}>${l.due ? fmtCd(l, now) : 'no timer'}</div></div></div>`).join('')}
+      ${labs.map(l => ovTimed('Lab', l)).join('')}
+      ${imgs.map(i => ovTimed('Image', i)).join('')}
       ${todos.map(t => `<div class="row todo ${t.done ? 'done' : ''}" data-id="${t.id}">
         <input type="checkbox" data-act="tododone" ${t.done ? 'checked' : ''}><div class="grow t">${esc(t.text)}</div></div>`).join('')}
-      ${!labs.length && !todos.length ? '<div class="none">Nothing pending</div>' : ''}
+      ${!labs.length && !p.imgs.length && !todos.length ? '<div class="none">Nothing pending</div>' : ''}
       <div class="add"><input data-add="todo" placeholder="Add to-do" enterkeyhint="done"><button class="pri" data-act="todoadd">Add</button></div>
+      ${dcHTML(p)}
     </div></article>`;
 }
 
@@ -187,9 +238,21 @@ function card(p) {
   return `<article class="card ${d ? 'hasdue' : ''}" data-pid="${p.id}">
     <div class="head" data-act="toggle">
       <div class="mrn">${esc(p.mrn) || '(no MRN)'}</div>
+      ${deptTag(p)}
       <div class="cc">${esc(p.cc)}</div>
       <div class="badges">${d ? `<span class="b due">${d} due</span>` : ''}${t ? `<span class="b">${t} todo</span>` : ''}</div>
     </div>${open.has(p.id) ? body(p) : ''}</article>`;
+}
+const chips = k => `<div class="chips">${[15, 30, 60, 120].map(m => `<button data-act="chip" data-k="${k}" data-min="${m}">${m} min</button>`).join('')}</div>`;
+// One lab or image row in the patient card
+function timedRow(x, noteField, delAct, prefix) {
+  return `<div class="row lab ${x.done ? 'done' : ''} ${isDueNow(x) ? 'due' : ''}" data-id="${x.id}">
+      <input type="checkbox" data-act="reviewed" ${x.done ? 'checked' : ''} aria-label="reviewed">
+      <div class="grow"><div class="t">${esc(x.name)}<span class="sub">${prefix}${hhmm(x.at)}</span></div>
+        ${cdHTML(x)}
+        <input class="note" data-f="${noteField}" placeholder="result / data" value="${esc(x.note)}"></div>
+      ${x.due && !x.done ? '<button data-act="ics" title="Add alarm to Calendar">Alarm</button>' : ''}
+      <button class="x" data-act="${delAct}" aria-label="delete">x</button></div>`;
 }
 function body(p) {
   return `<div class="body">
@@ -198,22 +261,15 @@ function body(p) {
   <div class="sec"><h3>PE findings <span>理學檢查</span></h3><textarea data-f="pe" rows="2">${esc(p.pe)}</textarea></div>
 
   <div class="sec"><h3>Labs <span>抽了啥 / 幾分鐘後看</span></h3>
-    ${p.labs.map(l => `<div class="row lab ${l.done ? 'done' : ''} ${!l.done && l.due && l.due <= Date.now() ? 'due' : ''}" data-id="${l.id}">
-      <input type="checkbox" data-act="labdone" ${l.done ? 'checked' : ''} aria-label="reviewed">
-      <div class="grow"><div class="t">${esc(l.name)}<span class="sub">drawn ${hhmm(l.at)}</span></div>
-        <div class="cd" ${l.due && !l.done ? `data-cd="${l.id}"` : ''}>${l.done ? 'reviewed' : l.due ? fmtCd(l, Date.now()) : 'no timer'}</div>
-        <input class="note" data-f="labnote" placeholder="result / data" value="${esc(l.note)}"></div>
-      ${l.due && !l.done ? '<button data-act="ics" title="Add alarm to Calendar">Alarm</button>' : ''}
-      <button class="x" data-act="labdel" aria-label="delete">x</button></div>`).join('')}
-    <div class="add"><input data-add="labname" placeholder="Lab (e.g. CBC, Trop)" enterkeyhint="done"><input class="min" data-add="labmin" type="number" inputmode="numeric" placeholder="min"><button class="pri" data-act="labadd">Add</button></div>
-    <div class="chips">${[15, 30, 60, 120].map(m => `<button data-act="chip" data-min="${m}">${m} min</button>`).join('')}</div>
+    ${p.labs.map(l => timedRow(l, 'labnote', 'labdel', 'drawn ')).join('')}
+    <div class="add"><input data-add="labname" placeholder="Lab (e.g. CBC, Trop)" enterkeyhint="done"><input class="min" data-add="labmin" type="number" inputmode="numeric" placeholder="${DEFAULT_MIN} min"><button class="pri" data-act="labadd">Add</button></div>
+    ${chips('lab')}
   </div>
 
-  <div class="sec"><h3>Imaging <span>影像 / 做了啥</span></h3>
-    ${p.imgs.map(i => `<div class="row" data-id="${i.id}"><div class="grow"><div class="t">${esc(i.name)}<span class="sub">${hhmm(i.at)}</span></div>
-      <input class="note" data-f="imgnote" placeholder="result" value="${esc(i.note)}"></div>
-      <button class="x" data-act="imgdel" aria-label="delete">x</button></div>`).join('')}
-    <div class="add"><input data-add="imgname" placeholder="Imaging (e.g. CXR, CT abd)" enterkeyhint="done"><button class="pri" data-act="imgadd">Add</button></div>
+  <div class="sec"><h3>Imaging <span>影像做了啥 / 幾分鐘後看</span></h3>
+    ${p.imgs.map(i => timedRow(i, 'imgnote', 'imgdel', '')).join('')}
+    <div class="add"><input data-add="imgname" placeholder="Imaging (e.g. CXR, CT abd)" enterkeyhint="done"><input class="min" data-add="imgmin" type="number" inputmode="numeric" placeholder="${DEFAULT_MIN} min"><button class="pri" data-act="imgadd">Add</button></div>
+    ${chips('img')}
   </div>
 
   <div class="sec"><h3>To-do <span>代辦事項</span></h3>
@@ -223,15 +279,16 @@ function body(p) {
       <button class="x" data-act="tododel" aria-label="delete">x</button></div>`).join('')}
     <div class="add"><input data-add="todo" placeholder="Add to-do" enterkeyhint="done"><button class="pri" data-act="todoadd">Add</button></div>
   </div>
+  <div class="sec"><h3>離部</h3>${dcHTML(p)}</div>
   <button class="del" data-act="delp">Delete this patient</button></div>`;
 }
 function autosize(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
 
 function updateStrip() {
   const due = [];
-  S.patients.forEach(p => p.labs.forEach(l => { if (!l.done && l.due && l.due <= Date.now()) due.push(`${p.mrn || '(no MRN)'} ${l.name}`); }));
+  S.patients.forEach(p => timed(p).forEach(l => { if (isDueNow(l)) due.push(`${p.mrn || '(no MRN)'} ${l.name}`); }));
   const s = $('#strip');
-  s.classList.toggle('show', due.length > 0 && view === 'patients');   // overview already lists due labs
+  s.classList.toggle('show', due.length > 0 && view === 'patients');   // overview already lists due items
   s.textContent = due.length ? `Review now: ${due.join(' | ')}` : '';
 }
 
@@ -241,7 +298,7 @@ const standalone = navigator.standalone === true || matchMedia('(display-mode: s
 function renderBar() {
   const b = $('#bar');
   if (isIOS && !standalone) b.innerHTML = '<div class="info">To get app-style alerts on iPhone: Safari, Share, Add to Home Screen, then open it from the Home Screen icon.</div>';
-  else if ('Notification' in window && Notification.permission === 'default') b.innerHTML = '<div class="info">Lab-due alerts need notification permission.<br><button class="pri" data-act="notif">Enable alerts</button></div>';
+  else if ('Notification' in window && Notification.permission === 'default') b.innerHTML = '<div class="info">Due alerts need notification permission.<br><button class="pri" data-act="notif">Enable alerts</button></div>';
   else b.innerHTML = '';
 }
 
@@ -269,7 +326,8 @@ async function notify(title, body, tag) {
     new Notification(title, { body, tag });
   } catch (e) {}
 }
-function fireLab(p, l) { notify('Lab review due', `${short(p.mrn)}: ${l.name}`, l.id); }
+const kindOf = (p, x) => p.imgs.includes(x) ? 'Image' : 'Lab';
+function fire(p, l) { notify(`${kindOf(p, l)} review due`, `${short(p.mrn)}: ${l.name}`, l.id); }
 
 // unlock audio on first touch (browsers require a gesture)
 addEventListener('pointerdown', () => { try { actx = actx || new (window.AudioContext || window.webkitAudioContext)(); actx.resume(); } catch (e) {} }, { once: true });
@@ -277,10 +335,10 @@ addEventListener('pointerdown', () => { try { actx = actx || new (window.AudioCo
 // ---------- timer loop ----------
 function tick() {
   const now = Date.now(); let changed = false;
-  for (const p of S.patients) for (const l of p.labs) {
+  for (const p of S.patients) for (const l of timed(p)) {
     if (l.done || !l.due) continue;
     const isDue = now >= l.due;
-    if (isDue && !l.notified) { l.notified = true; save(); fireLab(p, l); }
+    if (isDue && !l.notified) { l.notified = true; save(); fire(p, l); }
     const el = document.querySelector(`[data-cd="${l.id}"]`);
     if (el) {
       el.textContent = fmtCd(l, now); el.closest('.lab').classList.toggle('due', isDue);
@@ -298,17 +356,13 @@ document.addEventListener('focusout', () => setTimeout(() => { if (dirty && !typ
 const getP = el => S.patients.find(p => p.id === el.closest('[data-pid]')?.dataset.pid);
 const rowId = el => el.closest('[data-id]')?.dataset.id;
 
-function addLab(c, p) {
-  const name = $('[data-add=labname]', c).value.trim(); if (!name) return;
-  const min = parseFloat($('[data-add=labmin]', c).value);
-  const at = Date.now();
-  p.labs.push({ id: uid(), name, at, due: min > 0 ? at + min * 60000 : null, done: false, note: '', notified: false });
-  save(); render(`[data-pid="${p.id}"] [data-add=labname]`);
-}
-function addImg(c, p) {
-  const name = $('[data-add=imgname]', c).value.trim(); if (!name) return;
-  p.imgs.push({ id: uid(), name, at: Date.now(), note: '' });
-  save(); render(`[data-pid="${p.id}"] [data-add=imgname]`);
+// k is 'lab' or 'img'; list is p.labs or p.imgs. Blank minutes = DEFAULT_MIN, 0 = no timer
+const DEFAULT_MIN = 30;
+function addTimed(c, p, k, list) {
+  const name = $(`[data-add=${k}name]`, c).value.trim(); if (!name) return;
+  const v = parseFloat($(`[data-add=${k}min]`, c).value), min = isNaN(v) ? DEFAULT_MIN : v, at = Date.now();
+  list.push({ id: uid(), name, at, due: min > 0 ? at + min * 60000 : null, done: false, note: '', notified: false });
+  save(); render(`[data-pid="${p.id}"] [data-add=${k}name]`);
 }
 function addTodo(c, p) {
   const text = $('[data-add=todo]', c).value.trim(); if (!text) return;
@@ -323,19 +377,24 @@ document.addEventListener('click', async e => {
     case 'toggle': open.has(p.id) ? open.delete(p.id) : open.add(p.id); render(); break;
     case 'view': setView(el.dataset.v); break;
     case 'openp': open.add(p.id); view = 'patients'; localStorage.setItem('pt:view', view); render(); $(`[data-pid="${p.id}"]`)?.scrollIntoView({ block: 'start' }); break;
-    case 'labadd': addLab(c, p); break;
-    case 'imgadd': addImg(c, p); break;
+    case 'labadd': addTimed(c, p, 'lab', p.labs); break;
+    case 'imgadd': addTimed(c, p, 'img', p.imgs); break;
     case 'todoadd': addTodo(c, p); break;
-    case 'chip': $('[data-add=labmin]', c).value = el.dataset.min; $('[data-add=labname]', c).focus(); break;
-    case 'labdone': { const l = p.labs.find(x => x.id === rowId(el)); l.done = el.checked; save(); render(); break; }
+    case 'chip': $(`[data-add=${el.dataset.k}min]`, c).value = el.dataset.min; $(`[data-add=${el.dataset.k}name]`, c).focus(); break;
+    case 'reviewed': { const l = timed(p).find(x => x.id === rowId(el)); l.done = el.checked; save(); render(); break; }
     case 'tododone': { const t = p.todos.find(x => x.id === rowId(el)); t.done = el.checked; save(); render(); break; }
     case 'labdel': p.labs = p.labs.filter(x => x.id !== rowId(el)); save(); render(); break;
     case 'imgdel': p.imgs = p.imgs.filter(x => x.id !== rowId(el)); save(); render(); break;
     case 'tododel': p.todos = p.todos.filter(x => x.id !== rowId(el)); save(); render(); break;
+    case 'dc': p.dc[el.dataset.k] = el.checked; save(); render(); break;
+    case 'leave': leave(p, el); break;
+    case 'undo': undoLeave(); break;
+    case 'new': newPatient(el.dataset.dept); break;
+    case 'pickclose': $('#pick').classList.remove('show'); break;
     case 'delp':
       if (confirm('Delete this patient? This cannot be undone.')) { S.patients = S.patients.filter(x => x.id !== p.id); open.delete(p.id); save(); render(); }
       break;
-    case 'ics': ics(p, p.labs.find(x => x.id === rowId(el))); break;
+    case 'ics': ics(p, timed(p).find(x => x.id === rowId(el))); break;
     case 'notif': await Notification.requestPermission(); renderBar(); break;
     case 'gotodue': { const q = S.patients.find(x => dueCount(x) > 0); if (q) { open.add(q.id); render(); $(`[data-pid="${q.id}"]`)?.scrollIntoView({ block: 'start' }); } break; }
   }
@@ -355,24 +414,45 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => {
   const k = e.target.dataset?.add; if (e.key !== 'Enter' || !k) return;
   const c = e.target.closest('[data-pid]'), p = getP(c);
-  if (k === 'labname' || k === 'labmin') addLab(c, p); else if (k === 'imgname') addImg(c, p); else if (k === 'todo') addTodo(c, p);
+  if (k === 'labname' || k === 'labmin') addTimed(c, p, 'lab', p.labs); else if (k === 'imgname' || k === 'imgmin') addTimed(c, p, 'img', p.imgs); else if (k === 'todo') addTodo(c, p);
 });
 
-$('#addP').onclick = () => {
-  const p = { id: uid(), mrn: '', cc: '', pe: '', labs: [], imgs: [], todos: [], created: Date.now() };
+// Ticking 離部 removes the patient; it asks first only if something is unfinished, and can be undone for 10 s
+let gone = null, goneTimer;
+function leave(p, box) {
+  const labs = p.labs.filter(l => !l.done).length, imgs = p.imgs.filter(i => !i.done).length, todos = p.todos.filter(t => !t.done).length;
+  if (labs + imgs + todos && !confirm(`尚有 ${labs} 項 lab、${imgs} 項影像、${todos} 項 to-do 未完成，仍要離部並刪除？`)) { box.checked = false; return; }
+  gone = { p, i: S.patients.indexOf(p) };
+  S.patients.splice(gone.i, 1); open.delete(p.id); save(); render();
+  $('#toast span').textContent = `${p.mrn || '(no MRN)'} 已離部並刪除`;
+  $('#toast').classList.add('show');
+  clearTimeout(goneTimer); goneTimer = setTimeout(hideToast, 10000);
+}
+function hideToast() { gone = null; $('#toast').classList.remove('show'); }
+function undoLeave() {
+  if (gone) { S.patients.splice(gone.i, 0, gone.p); save(); render(); }
+  clearTimeout(goneTimer); hideToast();
+}
+
+$('#addP').onclick = () => $('#pick').classList.add('show');
+$('#pick').onclick = e => { if (e.target.id === 'pick') $('#pick').classList.remove('show'); };
+function newPatient(dept) {
+  $('#pick').classList.remove('show');
+  const todos = dept === 'surg' ? SURG_TODOS.map(text => ({ id: uid(), text, done: false })) : [];
+  const p = { id: uid(), dept, mrn: '', cc: '', pe: '', labs: [], imgs: [], todos, dc: {}, created: Date.now() };
   S.patients.push(p); open.add(p.id); save();
   view = 'patients'; localStorage.setItem('pt:view', view);
   render(`[data-pid="${p.id}"] [data-f=mrn]`);
   $(`[data-pid="${p.id}"]`)?.scrollIntoView({ block: 'start' });
-};
+}
 
 // ---------- Calendar alarm (reliable background alert on iPhone) ----------
 function ics(p, l) {
   const z = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const txt = `Lab review: ${l.name} (${short(p.mrn)})`;
+  const txt = `${kindOf(p, l)} review: ${l.name} (${short(p.mrn)})`;
   const body = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//patient-tracker//EN', 'BEGIN:VEVENT', `UID:${l.id}@pt`, `DTSTAMP:${z(Date.now())}`,
     `DTSTART:${z(l.due)}`, `DTEND:${z(l.due + 5 * 60000)}`, `SUMMARY:${txt}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${txt}`, 'TRIGGER:PT0S', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-  download(new Blob([body], { type: 'text/calendar' }), 'lab-review.ics');
+  download(new Blob([body], { type: 'text/calendar' }), 'review.ics');
 }
 async function download(blob, name) {
   const file = new File([blob], name, { type: blob.type });
@@ -408,7 +488,7 @@ $('#file').onchange = async e => {
   try {
     const d = JSON.parse(await f.text());
     if (!Array.isArray(d.patients)) throw 0;
-    if (confirm(`Replace current data with ${d.patients.length} patients from the file?`)) { S = d; save(); render(); }
+    if (confirm(`Replace current data with ${d.patients.length} patients from the file?`)) { S = normalize(d); save(); render(); }
   } catch (err) { alert('Not a valid backup file.'); }
 };
 
