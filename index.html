@@ -84,6 +84,7 @@ header.top h1 small{color:var(--mut);font-weight:400;margin-left:6px}
 .ov .t{font-weight:500}
 .ov .lab .t{font-weight:600}
 .ov .todo.done .t{text-decoration:line-through;color:var(--mut)}
+.grp{font-size:13px;font-weight:600;color:var(--mut);margin:12px 0 0;padding-bottom:2px;border-bottom:1px solid var(--line)}
 .none{color:var(--mut);font-size:14px;padding:10px 0 4px}
 .ov .add{margin-top:4px}
 .ov .add input{padding:6px 10px;font-size:15px}
@@ -145,11 +146,12 @@ const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(3
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 const DEPT = { surg: '外科', med: '內科' };
-const SURG_TODOS = ['傷口照相存證', '無縫合換藥', 'ice packing'];          // added to every new 外科 patient
+const SURG_TODOS = ['傷口照相存證', '無縫合換藥', 'ice packing'];          // added to every new 外科 patient, as 醫囑
+const TODO_CAT = { rx: '處方', order: '醫囑' };                            // every to-do belongs to one of these
 const DC = { rx: '出院藥物', opd: '門診預約單', cert: '診斷書' };           // 離部 checklist, built in for every patient
 
 // Fill fields missing from data saved by older versions
-function normalize(d) { d.patients.forEach(p => { p.dc = p.dc || {}; }); return d; }
+function normalize(d) { d.patients.forEach(p => { p.dc = p.dc || {}; p.todos.forEach(t => { t.cat = t.cat || 'order'; }); }); return d; }
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
@@ -203,11 +205,19 @@ function ovTimed(kind, x) {
       ${cdHTML(x)}${x.note ? `<div class="sub" style="margin:0">${esc(x.note)}</div>` : ''}</div></div>`;
 }
 const cdHTML = x => `<div class="cd" ${x.due && !x.done ? `data-cd="${x.id}"` : ''}>${x.done ? 'reviewed' : x.due ? fmtCd(x, Date.now()) : 'no timer'}</div>`;
+function todoSec(p, cat, edit) {
+  const ts = p.todos.filter(t => t.cat === cat);
+  const list = edit ? ts : [...ts.filter(t => !t.done), ...ts.filter(t => t.done)];   // overview: open items first
+  return list.map(t => `<div class="row todo ${t.done ? 'done' : ''}" data-id="${t.id}">
+      <input type="checkbox" data-act="tododone" ${t.done ? 'checked' : ''}>
+      ${edit ? `<div class="grow"><input type="text" data-f="todotext" value="${esc(t.text)}"></div><button class="x" data-act="tododel" aria-label="delete">x</button>`
+             : `<div class="grow t">${esc(t.text)}</div>`}</div>`).join('') +
+    `<div class="add"><input data-add="todo" data-cat="${cat}" placeholder="Add ${TODO_CAT[cat]}" enterkeyhint="done"><button class="pri" data-act="todoadd" data-cat="${cat}">Add</button></div>`;
+}
 function ovCard(p) {
   const d = dueCount(p), byDue = (a, b) => (a.due || Infinity) - (b.due || Infinity);
   const labs = p.labs.filter(l => !l.done).sort(byDue);
   const imgs = [...p.imgs.filter(i => !i.done).sort(byDue), ...p.imgs.filter(i => i.done)];   // reviewed images stay visible
-  const todos = [...p.todos.filter(t => !t.done), ...p.todos.filter(t => t.done)];
   return `<article class="card ${d ? 'hasdue' : ''}" data-pid="${p.id}">
     <div class="head" data-act="openp">
       <div class="mrn">${esc(p.mrn) || '(no MRN)'}</div>
@@ -217,10 +227,7 @@ function ovCard(p) {
     <div class="ov">
       ${labs.map(l => ovTimed('Lab', l)).join('')}
       ${imgs.map(i => ovTimed('Image', i)).join('')}
-      ${todos.map(t => `<div class="row todo ${t.done ? 'done' : ''}" data-id="${t.id}">
-        <input type="checkbox" data-act="tododone" ${t.done ? 'checked' : ''}><div class="grow t">${esc(t.text)}</div></div>`).join('')}
-      ${!labs.length && !p.imgs.length && !todos.length ? '<div class="none">Nothing pending</div>' : ''}
-      <div class="add"><input data-add="todo" placeholder="Add to-do" enterkeyhint="done"><button class="pri" data-act="todoadd">Add</button></div>
+      ${Object.keys(TODO_CAT).map(k => `<div class="grp">${TODO_CAT[k]}</div>${todoSec(p, k, false)}`).join('')}
       ${dcHTML(p)}
     </div></article>`;
 }
@@ -258,7 +265,7 @@ function timedRow(x, noteField, delAct, prefix) {
 function body(p) {
   return `<div class="body">
   <div class="sec"><h3>MRN <span>病歷號 (no name)</span></h3><input data-f="mrn" value="${esc(p.mrn)}" autocomplete="off" autocapitalize="characters"></div>
-  <div class="sec"><h3>Chief complaint <span>主訴</span></h3><textarea data-f="cc" rows="1">${esc(p.cc)}</textarea></div>
+  <div class="sec"><h3>Problem</h3><textarea data-f="cc" rows="1">${esc(p.cc)}</textarea></div>
   <div class="sec"><h3>PE findings <span>理學檢查</span></h3><textarea data-f="pe" rows="2">${esc(p.pe)}</textarea></div>
 
   <div class="sec"><h3>Labs <span>抽了啥 / 幾分鐘後看</span></h3>
@@ -273,13 +280,7 @@ function body(p) {
     ${chips('img')}
   </div>
 
-  <div class="sec"><h3>To-do <span>代辦事項</span></h3>
-    ${p.todos.map(t => `<div class="row todo ${t.done ? 'done' : ''}" data-id="${t.id}">
-      <input type="checkbox" data-act="tododone" ${t.done ? 'checked' : ''}>
-      <div class="grow"><input type="text" data-f="todotext" value="${esc(t.text)}"></div>
-      <button class="x" data-act="tododel" aria-label="delete">x</button></div>`).join('')}
-    <div class="add"><input data-add="todo" placeholder="Add to-do" enterkeyhint="done"><button class="pri" data-act="todoadd">Add</button></div>
-  </div>
+  ${Object.keys(TODO_CAT).map(k => `<div class="sec"><h3>${TODO_CAT[k]}</h3>${todoSec(p, k, true)}</div>`).join('')}
   <div class="sec"><h3>離部</h3>${dcHTML(p)}</div>
   <button class="del" data-act="delp">Delete this patient</button></div>`;
 }
@@ -365,10 +366,10 @@ function addTimed(c, p, k, list) {
   list.push({ id: uid(), name, at, due: min > 0 ? at + min * 60000 : null, done: false, note: '', notified: false });
   save(); render(`[data-pid="${p.id}"] [data-add=${k}name]`);
 }
-function addTodo(c, p) {
-  const text = $('[data-add=todo]', c).value.trim(); if (!text) return;
-  p.todos.push({ id: uid(), text, done: false });
-  save(); render(`[data-pid="${p.id}"] [data-add=todo]`);
+function addTodo(c, p, cat) {
+  const text = $(`[data-add=todo][data-cat=${cat}]`, c).value.trim(); if (!text) return;
+  p.todos.push({ id: uid(), text, done: false, cat });
+  save(); render(`[data-pid="${p.id}"] [data-add=todo][data-cat=${cat}]`);
 }
 
 document.addEventListener('click', async e => {
@@ -380,7 +381,7 @@ document.addEventListener('click', async e => {
     case 'openp': open.add(p.id); view = 'patients'; localStorage.setItem('pt:view', view); render(); $(`[data-pid="${p.id}"]`)?.scrollIntoView({ block: 'start' }); break;
     case 'labadd': addTimed(c, p, 'lab', p.labs); break;
     case 'imgadd': addTimed(c, p, 'img', p.imgs); break;
-    case 'todoadd': addTodo(c, p); break;
+    case 'todoadd': addTodo(c, p, el.dataset.cat); break;
     case 'chip': $(`[data-add=${el.dataset.k}min]`, c).value = el.dataset.min; $(`[data-add=${el.dataset.k}name]`, c).focus(); break;
     case 'reviewed': { const l = timed(p).find(x => x.id === rowId(el)); l.done = el.checked; save(); render(); break; }
     case 'tododone': { const t = p.todos.find(x => x.id === rowId(el)); t.done = el.checked; save(); render(); break; }
@@ -415,7 +416,7 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => {
   const k = e.target.dataset?.add; if (e.key !== 'Enter' || !k) return;
   const c = e.target.closest('[data-pid]'), p = getP(c);
-  if (k === 'labname' || k === 'labmin') addTimed(c, p, 'lab', p.labs); else if (k === 'imgname' || k === 'imgmin') addTimed(c, p, 'img', p.imgs); else if (k === 'todo') addTodo(c, p);
+  if (k === 'labname' || k === 'labmin') addTimed(c, p, 'lab', p.labs); else if (k === 'imgname' || k === 'imgmin') addTimed(c, p, 'img', p.imgs); else if (k === 'todo') addTodo(c, p, e.target.dataset.cat);
 });
 
 // Ticking 離部 removes the patient; it asks first only if something is unfinished, and can be undone for 10 s
@@ -439,7 +440,7 @@ $('#addP').onclick = () => $('#pick').classList.add('show');
 $('#pick').onclick = e => { if (e.target.id === 'pick') $('#pick').classList.remove('show'); };
 function newPatient(dept) {
   $('#pick').classList.remove('show');
-  const todos = dept === 'surg' ? SURG_TODOS.map(text => ({ id: uid(), text, done: false })) : [];
+  const todos = dept === 'surg' ? SURG_TODOS.map(text => ({ id: uid(), text, done: false, cat: 'order' })) : [];
   const p = { id: uid(), dept, mrn: '', cc: '', pe: '', labs: [], imgs: [], todos, dc: {}, created: Date.now() };
   S.patients.push(p); open.add(p.id); save();
   view = 'patients'; localStorage.setItem('pt:view', view);
